@@ -5,18 +5,28 @@ set -euo pipefail
 git -C swiftwasm/swift checkout "$SWIFT_TAG"
 
 MANIFEST="swiftwasm/swift/utils/update_checkout/update-checkout-config.json"
-SWIFT_SCHEME="${SWIFT_TAG#swift-}"
-SWIFT_SCHEME="${SWIFT_SCHEME%-RELEASE}"
+VERSION="${SWIFT_TAG#swift-}"
+VERSION="${VERSION%-RELEASE}"
 
-if ! jq -e ".[\"branch-schemes\"] | has(\"release/${SWIFT_SCHEME}\")" "$MANIFEST"; then
-    echo "Scheme '${SWIFT_SCHEME}' not found in config, falling back to minor version..."
-    SWIFT_SCHEME="${SWIFT_SCHEME%.*}"
+# the release's own branch if it has one (release/6.4.3), else the branch of its minor
+# version, which is named release/6.4.x for 6.4 and release/6.3 for 6.3
+SWIFT_SCHEME=
+for scheme in "release/${VERSION}" "release/${VERSION%.*}.x" "release/${VERSION%.*}"; do
+    if jq -e --arg scheme "$scheme" '.["branch-schemes"] | has($scheme)' "$MANIFEST" \
+        > /dev/null; then
+        SWIFT_SCHEME="$scheme"
+        break
+    fi
+done
+if [[ -z "$SWIFT_SCHEME" ]]; then
+    echo "::error:: No branch scheme for ${SWIFT_TAG} in ${MANIFEST}"
+    exit 1
 fi
 
-echo "checking out tag: ${SWIFT_TAG} with scheme release/${SWIFT_SCHEME}"
+echo "checking out tag: ${SWIFT_TAG} with scheme ${SWIFT_SCHEME}"
 
 swiftwasm/swift/utils/update-checkout \
-    --scheme "release/${SWIFT_SCHEME}" \
+    --scheme "$SWIFT_SCHEME" \
     --clone \
     --reset-to-remote \
     --match-timestamp \
